@@ -678,6 +678,44 @@ def qualitative_note_clause(part, pace_unit, coaching_policy, allow_total):
 def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_total=False):
     if not parse(part).unresolved:
         return Conversion(part)
+    paced_finish = re.fullmatch(
+        r"(?:Run\s+)?(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)\s+"
+        r"(?:(?:w/|with)\s+)?last\s+(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)"
+        r"\s*(?:at|@)\s*(\d{1,2}:[0-5]\d(?:\s*[-–]\s*\d{1,2}:[0-5]\d)?"
+        r"\s*(?:pace)?\s*(?:/mi|/km)?)",
+        part,
+        re.I,
+    )
+    if paced_finish:
+        number, unit, finish, finish_unit, pace = paced_finish.groups()
+        total_distance, finish_distance = float(number), float(finish)
+        if FACTORS[unit.lower()] == FACTORS[
+            finish_unit.lower()
+        ] and 0 < finish_distance < total_distance < float("inf"):
+            final = targeted_clause(f"{finish} {finish_unit} at {pace}", pace_unit, coaching_policy)
+            if final:
+                text = f"Run {total_distance - finish_distance:.15g} {unit}; {final.text}"
+                if not parse(text).unresolved:
+                    return Conversion(text)
+        return None
+    alternating_distance = re.fullmatch(
+        r"(\d+)\s*x\s*\(\s*(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)"
+        r"\s*(?:at|@)\s*mod(?:erate)? effort\s*/\s*(1/2|½|\d+(?:\.\d+)?)"
+        r"(?:\s*(miles|mile|mi|km))?\s+reg(?:ular)? run pace\s*\)",
+        part,
+        re.I,
+    )
+    if alternating_distance:
+        count, work, unit, steady, steady_unit = alternating_distance.groups()
+        if steady in {"1/2", "½"}:
+            steady = "0.5"
+        elif steady_unit is None:
+            return None
+        text = (
+            f"{count} x [Run {work} {unit} moderate [coaching note: moderate effort]"
+            f" | Run {steady} {steady_unit or unit} [coaching note: regular run pace]]"
+        )
+        return Conversion(text) if not parse(text).unresolved else None
     pickups = re.fullmatch(
         r"last (\d+)\s+(miles|mile|mi|km)\s+(\d+)\s*x\s*(\d+)\s*"
         r"(?:sec|seconds|s)\s+pick[ -]?ups\s+per\s+(mile|km)",
@@ -855,7 +893,26 @@ def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_to
         draft = parse(body)
         inner = None
         if draft.unresolved:
-            inner = normalize_clause(body, pace_unit=pace_unit, coaching_policy=coaching_policy)
+            trailing_effort = re.fullmatch(
+                rf"(\d+\s*x\s*.+?)\s+and\s+(\d+(?:\.\d+)?\s*{DURATION_UNITS})"
+                r"\s+((?:around\s+)?[1-9]\d?[- ]hour (?:race )?effort)",
+                body,
+                re.I,
+            )
+            if trailing_effort and (duration := seconds(trailing_effort[2])) is not None:
+                first = normalize_clause(
+                    trailing_effort[1], pace_unit=pace_unit, coaching_policy=coaching_policy
+                )
+                if first:
+                    first_draft = parse(first.text)
+                    if len(first_draft.steps) == 1 and isinstance(first_draft.steps[0], Repeat):
+                        inner = replace(
+                            first,
+                            text=first.text
+                            + f"; Run {duration:g} sec [coaching note: {trailing_effort[3]}]",
+                        )
+            if inner is None:
+                inner = normalize_clause(body, pace_unit=pace_unit, coaching_policy=coaching_policy)
             if inner is None:
                 return None
             body, draft = inner.text, parse(inner.text)
