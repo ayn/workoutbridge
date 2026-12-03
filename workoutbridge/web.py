@@ -35,7 +35,7 @@ from .prescriptions import (
 )
 from .profiles import load_profile, profile_path
 from .publishing import Publisher, digest
-from .recovery import publication_failure
+from .recovery import expired_schedule_conflict, publication_failure
 from .reviewed import review_progression
 from .web_auth import GarminLogin
 
@@ -243,8 +243,11 @@ def create_app(
         plan["hash"] = digest(plan)
         put("plan", rule_id, plan)
         rule["last_preview"] = stamp()
-        if not rule.get("auto_blocked") and not rule.get("publish_failure"):
-            rule["error"] = None
+        if not rule.get("auto_blocked"):
+            if expired_schedule_conflict(rule.get("publish_failure"), start):
+                rule.pop("publish_failure")
+            if not rule.get("publish_failure"):
+                rule["error"] = None
         put("sync", rule_id, rule)
         return plan
 

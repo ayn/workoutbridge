@@ -1,6 +1,6 @@
 """Safe operational diagnostics. Never persist arbitrary provider exception text."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from .publishing import ReviewRequired
 
@@ -53,6 +53,16 @@ SAFE_REASONS = {
     "Garmin account mismatch or missing stable profile ID": "account_mismatch",
     "COROS account mismatch": "account_mismatch",
 }
+
+
+def expired_schedule_conflict(failure, today):
+    """A past nonempty-day refusal can leave the active queue after a feed refresh."""
+    if not failure or failure.get("code") != "existing_schedule":
+        return False
+    try:
+        return date.fromisoformat(failure.get("workout_date", "")) < today
+    except (TypeError, ValueError):
+        return False
 
 
 def publication_failure(exc, previous, now, stage):

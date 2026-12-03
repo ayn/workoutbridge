@@ -129,6 +129,43 @@ class WebTests(unittest.TestCase):
             self.app.state.poll_once(rule)
             self.assertIn("error", self.client.get("/api/v1/state").json()["plans"][0]["items"][0])
 
+    def test_refresh_expires_past_schedule_conflicts_without_clearing_safety_stops(self):
+        import json
+        import sqlite3
+
+        rule, _, _ = self.automatic_rule()
+        database = self.root / "web.sqlite"
+        for code, day, blocked, expired in (
+            ("existing_schedule", "2020-02-01", False, True),
+            ("existing_schedule", "2200-02-01", False, False),
+            ("existing_schedule", "2020-02-01", True, False),
+            ("uncertain_creation", "2020-02-01", False, False),
+        ):
+            with self.subTest(code=code, day=day, blocked=blocked):
+                with sqlite3.connect(database) as db:
+                    sync = json.loads(
+                        db.execute(
+                            "SELECT body FROM objects WHERE kind='sync' AND id=?", (rule,)
+                        ).fetchone()[0]
+                    )
+                    sync.update(
+                        auto_blocked=blocked,
+                        error="Saved publication conflict",
+                        publish_failure={"code": code, "workout_date": day},
+                    )
+                    db.execute(
+                        "UPDATE objects SET body=? WHERE kind='sync' AND id=?",
+                        (json.dumps(sync), rule),
+                    )
+                with (
+                    patch("workoutbridge.web.read_calendar", return_value=b"synthetic"),
+                    patch("workoutbridge.web.import_calendar", return_value=[]),
+                ):
+                    self.app.state.poll_once(rule)
+                saved = self.client.get("/api/v1/state").json()["syncs"][0]
+                self.assertEqual("publish_failure" not in saved, expired)
+                self.assertEqual(saved["error"], None if expired else "Saved publication conflict")
+
     def test_coaching_policy_is_validated_persisted_and_scoped_to_source(self):
         from workoutbridge.calendar import Event
 
