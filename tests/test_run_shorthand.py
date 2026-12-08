@@ -1,6 +1,7 @@
 import unittest
 
 from workoutbridge.calendar import Event
+from workoutbridge.cli import review_item
 from workoutbridge.coros import workout_payload as coros_payload
 from workoutbridge.garmin import workout_payload as garmin_payload
 from workoutbridge.parser import Repeat, Step, parse
@@ -55,6 +56,55 @@ class RunShorthandTests(unittest.TestCase):
             for tail in (" with 30 sec recovery", " jog downhill", " at maximum heart rate"):
                 event = self.event("Run: 8 miles + 5x12s uphill sprints" + tail)
                 self.assertTrue(parse(normalize(event).prescription).unresolved)
+
+    def test_flat_repetitions_keep_the_terrain_and_lap_recovery(self):
+        original = self.event("Run: 6 miles + 3x25s uphill + 5x20s flat")
+        event = normalize_finalsurge(original)
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        hill, flat = draft.steps[-2:]
+        self.assertEqual((hill.count, flat.count), (3, 5))
+        self.assertEqual(flat.steps[0].duration, 20)
+        self.assertEqual(flat.steps[0].label, "on flat terrain")
+        self.assertEqual(flat.steps[1].unit, "lap_button")
+        self.assertTrue(
+            parse(normalize_finalsurge(original, recovery_choice="review").prescription).unresolved
+        )
+        for account in ("123", "coros:us:synthetic"):
+            self.assertNotIn("error", review_item(account, event))
+
+    def test_timed_threshold_and_cutdown_reps_preserve_pace_and_set_rest(self):
+        original = self.event(
+            "Run: Tempo and cutdowns",
+            "Warm up 1 mile\n"
+            "9 min @ threshold (7:15-25 pace)\n"
+            "4 x 1 mile 6:55 down to 6:35 min (2:00-2:15 rest increase rest as you get faster) "
+            "3 min after the set\n"
+            "7 min @ threshold (7:15-25 pace)\n"
+            "Cool down 1 mile",
+        )
+        event = normalize_finalsurge(original, distance_unit="mi")
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        warm, opening, transition, reps, set_rest, closing, cool = draft.steps
+        self.assertEqual((warm.kind, cool.kind), ("warm_up", "cool_down"))
+        self.assertEqual((opening.duration, closing.duration), (540, 420))
+        self.assertAlmostEqual(opening.speed_min, 1609.344 / 445)
+        self.assertAlmostEqual(closing.speed_max, 1609.344 / 435)
+        self.assertEqual(transition.unit, "lap_button")
+        self.assertEqual(reps.count, 4)
+        work, rest = reps.steps
+        self.assertIn("6:55 -> 6:35/mi", work.note)
+        self.assertEqual(rest.duration, 135)
+        self.assertIn("2:00-2:15 rest", rest.note)
+        self.assertIn("increase rest as you get faster", rest.note)
+        self.assertTrue(reps.skip_last_recovery)
+        self.assertEqual((set_rest.kind, set_rest.duration), ("rest", 180))
+        for account in ("123", "coros:us:synthetic"):
+            self.assertNotIn("error", review_item(account, event))
+        self.assertTrue(
+            parse(normalize_finalsurge(original, coaching_policy="strict").prescription).unresolved
+        )
 
     def test_fast_finish_splits_total_without_inventing_pace(self):
         for normalize in (normalize_workout, normalize_finalsurge):

@@ -365,6 +365,30 @@ def phase_clause(phase, pace_unit, coaching_policy="strict", *, recovery_phase=F
 
 
 def targeted_clause(part, pace_unit=None, coaching_policy="strict", *, elapsed_target=False):
+    threshold = re.fullmatch(
+        r"(\d+(?:\.\d+)?\s*(?:min|mins|minutes))\s*(?:at|@)\s*threshold\s*"
+        r"\((\d{1,2}:[0-5]\d\s*[-–]\s*(?:\d{1,2}:)?[0-5]?\d)\s+pace(\s*/(?:mi|km))?\)",
+        part,
+        re.I,
+    )
+    if threshold:
+        part = f"{threshold[1]} threshold at {threshold[2]} pace{threshold[3] or ''}"
+    if coaching_policy == "athlete_preferences":
+        cutdown = re.fullmatch(
+            r"(\d+\s*x\s*1\s*(mile|mi|km))\s+(\d{1,2}:[0-5]\d)\s+down to\s+"
+            r"(\d{1,2}:[0-5]\d)\s+min(?:s|utes)?\s*\(([^()]*)\)"
+            r"\s+(\d+(?:\.\d+)?\s*(?:min|mins|minutes|sec|seconds))\s+after (?:the )?set",
+            part,
+            re.I,
+        )
+        if cutdown:
+            distance, rep_unit, first, last, rest, set_rest = cutdown.groups()
+            if clock_seconds(first) <= clock_seconds(last):
+                return None
+            target_unit = "km" if rep_unit.lower() == "km" else "mi"
+            part = (
+                f"{distance} at {first} -> {last}/{target_unit} ({rest}) ({set_rest} after the set)"
+            )
     part = re.sub(r"\bstarting\s+at\b", "at", part, flags=re.I)
     part = re.sub(r"\b(at|@)\s+around\s+(?=\d)", r"\1 ~", part, flags=re.I)
     part = re.sub(
@@ -489,7 +513,12 @@ def targeted_clause(part, pace_unit=None, coaching_policy="strict", *, elapsed_t
             re.I,
         ):
             continue
-        rest = re.fullmatch(r"(.+?)\s+(rest|easy|walk/jog)(?:\s+recovery)?", block.strip(), re.I)
+        rest = re.fullmatch(
+            r"(.+?)\s+(rest|easy|walk/jog)(?:\s+recovery)?"
+            r"(?:\s+(increase rest as you get faster))?",
+            block.strip(),
+            re.I,
+        )
         post = re.fullmatch(
             r"(.+?)\s+(?:rest\s+)?after\s+(?:the\s+)?(set|last one|last rep|last repetition|\d+(?:st|nd|rd|th))",
             block.strip(),
@@ -498,6 +527,8 @@ def targeted_clause(part, pace_unit=None, coaching_policy="strict", *, elapsed_t
         rest_duration, rest_range = (
             recovery_duration(rest[1], coaching_policy) if rest else (None, "")
         )
+        if rest and rest[3] and (not rest_range or recovery is not None):
+            return None
         post_duration, post_range = (
             recovery_duration(post[1], coaching_policy) if post else (None, "")
         )
@@ -518,6 +549,8 @@ def targeted_clause(part, pace_unit=None, coaching_policy="strict", *, elapsed_t
         if rest and recovery is None and rest_duration is not None:
             recovery = (rest_duration, rest[2].lower())
             recovery_note = rest_range + " " + rest[2].lower() if rest_range else ""
+            if rest[3]:
+                recovery_note = " - ".join(filter(None, (recovery_note, rest[3])))
         elif (
             rest
             and recovery is not None
@@ -1087,7 +1120,7 @@ def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_to
 
     timed = re.fullmatch(
         rf"(\d+)\s*x\s*(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s+"
-        rf"((?:uphill |downhill |hill |fast |hard |smooth )?(?:strides|sprints)|{EFFORT})",
+        rf"((?:uphill |downhill |hill |fast |hard |smooth )?(?:strides|sprints)|flat|{EFFORT})",
         part,
         re.I,
     )
@@ -1096,6 +1129,8 @@ def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_to
         duration = seconds(duration)
         if duration is None or not float(duration).is_integer():
             return None
+        if label.lower() == "flat":
+            label = "on flat terrain"
         return Conversion(f"{count} x {int(duration)} sec {label.lower()} with lap recovery", True)
 
     distance = re.fullmatch(

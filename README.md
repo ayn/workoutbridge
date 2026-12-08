@@ -508,7 +508,10 @@ same defaults; callers can pass `coaching_policy="strict"` to opt out. The defau
   durations as seconds, and unitless effort phases inside repeated fartleks as minutes.
 - Treats mile-rep clock targets as per-mile paces.
 - Converts progression arrows into the full target band with a progression note,
-  retaining the original direction and prescription in destination notes.
+  retaining the original direction and prescription in destination notes. In
+  one-mile or one-kilometer cutdown repeats, a stated elapsed time can use
+  `down to` to express the progression. A timed recovery after the set replaces
+  the last between-rep recovery.
 - Expands a single approximate pace into ±5 seconds per mile (the equivalent,
   rounded to whole seconds, for an explicitly stated per-kilometer pace).
   Approximate elapsed rep targets use this same tolerance after converting the
@@ -524,7 +527,7 @@ same defaults; callers can pass `coaching_policy="strict"` to opt out. The defau
 - Selects the longer distance for simple distance ranges and the longer recovery
   for explicit recovery ranges. For a cycling cooldown with an explicit
   duration range, it uses the longer duration. The range stays in the affected
-  step's notes.
+  step's notes, including an instruction to increase recovery as the reps get faster.
 - Schedules a single nominal distance run with a simple `if ...` condition or an
   optional easy-double instruction in that run's note. The athlete decides whether
   to perform or adapt it. Additional executable instructions, conditional sets,
