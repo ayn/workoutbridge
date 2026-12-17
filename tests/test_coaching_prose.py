@@ -7,6 +7,28 @@ from workoutbridge.prescriptions import normalize_workout
 
 
 class CoachingProseTests(unittest.TestCase):
+    def test_mixed_track_sets_keep_both_explicit_recoveries(self):
+        text = "Warm up 1 mile\n4 sets of 1000 at ~ 3:52-4:00 (1:10 rest) 300m at ~ 67 (2:30 rest after set)\nCool down 1 mile"
+        draft = self.draft(text)
+        repeat = draft.steps[1]
+        self.assertEqual(repeat.count, 4)
+        self.assertFalse(repeat.skip_last_recovery)
+        self.assertEqual(
+            [(s.kind, s.duration) for s in repeat.steps],
+            [("run", 1000), ("rest", 70), ("run", 300), ("rest", 150)],
+        )
+        self.assertAlmostEqual(repeat.steps[0].speed_min, 1000 / 240)
+        self.assertAlmostEqual(repeat.steps[0].speed_max, 1000 / 232)
+        self.assertIn("67", repeat.steps[2].note)
+        self.assertTrue(
+            parse(self.normalize(text, coaching_policy="strict").prescription).unresolved
+        )
+        self.assertTrue(
+            parse(
+                self.normalize(text.replace("rest after set", "rest if needed")).prescription
+            ).unresolved
+        )
+
     def normalize(self, text, **options):
         return normalize_workout(
             Event("synthetic", "coaching-prose", "", "2030-02-01", "Run: Synthetic workout", text),
