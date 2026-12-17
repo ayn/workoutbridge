@@ -708,9 +708,55 @@ def qualitative_note_clause(part, pace_unit, coaching_policy, allow_total):
     return replace(base, text=text) if not parse(text).unresolved else None
 
 
+def mixed_track_sets(part, pace_unit, coaching_policy):
+    """Recognize two elapsed-time track reps with explicit rest in each set."""
+    clock = r"(?:\d{1,2}:[0-5]\d|\d{1,4})"
+    target = rf"~?\s*{clock}(?:\s*[-–]\s*{clock})?"
+    pattern = re.fullmatch(
+        rf"(\d+)\s+sets?\s+of\s+(\d+)\s*(m|km)?\s+at\s+({target})"
+        rf"\s*\(({clock})\s+rest\)\s+(\d+)\s*(m|km)\s+at\s+({target})"
+        rf"\s*\(({clock})\s+rest\s+after\s+(?:the\s+)?set\)",
+        part,
+        re.I,
+    )
+    if not pattern:
+        return None
+    (
+        count,
+        first,
+        first_unit,
+        first_target,
+        inner_rest,
+        second,
+        second_unit,
+        second_target,
+        set_rest,
+    ) = pattern.groups()
+    if first_unit is None:
+        if coaching_policy != "athlete_preferences" or not 100 <= int(first) <= 10000:
+            return None
+        first_unit = "m"
+    phases = []
+    for amount, unit, target_text, rest in (
+        (first, first_unit, first_target, inner_rest),
+        (second, second_unit, second_target, set_rest),
+    ):
+        work = phase_clause(f"{amount} {unit} at {target_text}", pace_unit, coaching_policy)
+        recovery = clock_seconds(rest)
+        if work is None or recovery <= 0:
+            return None
+        if target_text.startswith("~") and not re.search(r"[-–]", target_text):
+            work += f" [coaching note: about {clock_seconds(target_text[1:].strip())} sec for {amount} {unit}]"
+        phases.extend((work, f"Rest {recovery} sec"))
+    converted = f"{count} x [" + " | ".join(phases) + "]"
+    return Conversion(converted) if not parse(converted).unresolved else None
+
+
 def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_total=False):
     if not parse(part).unresolved:
         return Conversion(part)
+    if mixed := mixed_track_sets(part, pace_unit, coaching_policy):
+        return mixed
     paced_finish = re.fullmatch(
         r"(?:Run\s+)?(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)\s+"
         r"(?:(?:w/|with)\s+)?last\s+(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)"
