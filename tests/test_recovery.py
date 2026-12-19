@@ -1,10 +1,61 @@
 import importlib.util
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from workoutbridge.recovery import publication_failure
 
 
 class RecoveryTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("garminconnect"), "optional Garmin SDK")
+    def test_saved_garmin_session_profile_failure_distinguishes_outage_from_rejection(self):
+        import requests
+        from garminconnect import (
+            Garmin,
+            GarminConnectAuthenticationError,
+            GarminConnectConnectionError,
+            GarminConnectTooManyRequestsError,
+        )
+
+        from workoutbridge.garmin import GarminProvider
+
+        for status, expected in (
+            (None, "provider_unavailable"),
+            (503, "provider_unavailable"),
+            (429, "provider_unavailable"),
+            (401, "provider_authentication"),
+        ):
+            with self.subTest(status=status):
+                if status is None:
+                    error = requests.ConnectionError("PRIVATE")
+                else:
+                    response = requests.Response()
+                    response.status_code = status
+                    error = requests.HTTPError("PRIVATE", response=response)
+                client = Garmin()
+                with (
+                    patch.object(client.client, "load"),
+                    patch.object(client.client, "connectapi", side_effect=error),
+                    patch("garminconnect.api.base.time.sleep"),
+                    self.assertRaises(
+                        (
+                            GarminConnectAuthenticationError,
+                            GarminConnectConnectionError,
+                            GarminConnectTooManyRequestsError,
+                        )
+                    ) as raised,
+                ):
+                    GarminProvider.connect(
+                        Path("synthetic-session"),
+                        expected_account="123",
+                        client_factory=lambda: client,
+                    )
+                failure = publication_failure(
+                    raised.exception, None, "2030-01-01T00:00:00+00:00", "connect"
+                )
+                self.assertEqual(failure["code"], expected)
+                self.assertNotIn("PRIVATE", str(failure))
+
     def test_transient_and_unknown_errors_keep_capped_retries_after_many_attempts(self):
         for error in (TimeoutError("PRIVATE"), RuntimeError("PRIVATE")):
             failure = publication_failure(

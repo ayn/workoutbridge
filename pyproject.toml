@@ -34,7 +34,7 @@ coros = [
     "httpx-sse>=0.4,<0.5",
 ]
 garmin = [
-    "garminconnect==0.3.19 ; python_full_version >= '3.12'",
+    "garminconnect==0.3.22 ; python_full_version >= '3.12'",
 ]
 web = [
     "fastapi>=0.156.4",
