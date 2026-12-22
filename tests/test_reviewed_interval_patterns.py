@@ -13,6 +13,85 @@ class ReviewedIntervalPatternsTests(unittest.TestCase):
             Event("synthetic", "reviewed", "", "2030-01-01", "Run: " + text, ""), **options
         )
 
+    def test_fractional_mile_repeats_with_approximate_elapsed_effort(self):
+        text = "6x 1/2 mile at moderate effort about 3:20 (1:15 rest)"
+        event = self.event(text, coaching_policy="athlete_preferences")
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        group = draft.steps[0]
+        self.assertEqual(group.count, 6)
+        self.assertFalse(group.skip_last_recovery)
+        work, rest = group.steps
+        self.assertAlmostEqual(work.duration, 804.672)
+        self.assertAlmostEqual(work.speed_min, 1609.344 / 405)
+        self.assertAlmostEqual(work.speed_max, 1609.344 / 395)
+        self.assertIn("moderate", work.note)
+        self.assertIn("3:20", work.note)
+        self.assertEqual(rest.duration, 75)
+        for compiler in (garmin_payload, coros_payload):
+            compiler("Synthetic", event.description, draft)
+        self.assertTrue(parse(self.event(text, coaching_policy="strict").prescription).unresolved)
+
+    def test_timed_threshold_repeats_with_pace_and_jog_recovery(self):
+        event = self.event(
+            "4 x 6 min @6:45-6:50 threshold effort/90 sec easy jog",
+            coaching_policy="athlete_preferences",
+            distance_unit="mi",
+        )
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        group = draft.steps[0]
+        self.assertEqual(group.count, 4)
+        self.assertFalse(group.skip_last_recovery)
+        work, recovery = group.steps
+        self.assertEqual(work.duration, 360)
+        self.assertAlmostEqual(work.speed_min, 1609.344 / 410)
+        self.assertAlmostEqual(work.speed_max, 1609.344 / 405)
+        self.assertIn("threshold", work.note)
+        self.assertEqual(recovery.duration, 90)
+        self.assertIn("jog", recovery.label or recovery.note)
+        for compiler in (garmin_payload, coros_payload):
+            compiler("Synthetic", event.description, draft)
+
+    def test_uphill_treadmill_total_with_timed_effort(self):
+        event = self.event(
+            "uphill TM 70 min with 8 x 4 min around 1-hour effort with 1 min easy recovery",
+            coaching_policy="athlete_preferences",
+        )
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        warm, group, cool = draft.steps
+        self.assertEqual((warm.unit, cool.unit), ("lap_button", "lap_button"))
+        self.assertIn("70 min total", cool.note)
+        self.assertIn("uphill", warm.note)
+        self.assertEqual(group.count, 8)
+        self.assertFalse(group.skip_last_recovery)
+        self.assertEqual([step.duration for step in group.steps], [240, 60])
+        self.assertIn("1-hour effort", group.steps[0].note)
+        for compiler in (garmin_payload, coros_payload):
+            compiler("Synthetic", event.description, draft)
+
+    def test_distance_segment_with_pickups_and_optional_effort(self):
+        event = self.event(
+            "3 miles easy; 5 miles with 3 x 25 sec pick ups", coaching_policy="athlete_preferences"
+        )
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        base, warm, group, cool = draft.steps
+        self.assertAlmostEqual(base.duration, 3 * 1609.344)
+        self.assertEqual(group.count, 3)
+        self.assertEqual(group.steps[0].duration, 25)
+        self.assertEqual(group.steps[1].unit, "lap_button")
+        self.assertIn("5 miles", cool.note)
+        event = self.event(
+            "12 miles optional moderate effort", coaching_policy="athlete_preferences"
+        )
+        draft = parse(event.prescription)
+        self.assertFalse(draft.unresolved)
+        self.assertAlmostEqual(draft.steps[0].duration, 12 * 1609.344)
+        self.assertIn("optional moderate effort", draft.steps[0].note)
+        self.assertIsNone(draft.steps[0].speed_min)
+
     def test_distance_recovery_has_exact_elapsed_pace_bounds_and_note(self):
         for text in (
             "4x800m at 3:10-3:15 w/ 200m jog in 75-90s",

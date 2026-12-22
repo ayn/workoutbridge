@@ -515,7 +515,16 @@ same defaults; callers can pass `coaching_policy="strict"` to opt out. The defau
 - Expands a single approximate pace into ±5 seconds per mile (the equivalent,
   rounded to whole seconds, for an explicitly stated per-kilometer pace).
   Approximate elapsed rep targets use this same tolerance after converting the
-  stated rep distance and time to pace.
+  stated rep distance and time to pace. A fractional-mile interval with an
+  explicit effort and approximate clock time is interpreted as elapsed rep time
+  (for example, half-mile reps at moderate effort about 3:20). The effort and
+  elapsed target remain in the step note.
+- Timed threshold intervals with an explicit pace band and easy-jog recovery
+  preserve both phases. An uphill treadmill duration containing a specified
+  timed interval set uses Lap-ended bookends with the original total time in
+  notes. A distance segment containing timed pickups uses Lap-ended running
+  before, between and after the pickups so the pickups remain inside the
+  stated distance. Optional moderate effort remains a note on its stated distance.
 - Selects the larger count for a bounded leading repetition range such as
   `4-6x (3 min hard; 3 min moderate)`, retaining the range and original conditions
   in workout notes. Zero, reversed and excessive repetition ranges require review.

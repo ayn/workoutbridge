@@ -453,7 +453,7 @@ def _normalize(
     if transition_added:
         notes += "\nRun-until-Lap transition before intervals."
     notes += (
-        "\nAdded Lap-ended easy bookends under the approved total-distance policy; finish the stated total distance including the interval block."
+        "\nAdded Lap-ended easy bookends under the approved total-workout policy; finish the stated distance or duration including the interval block."
         if total_bookends_added
         else "\nNo added warm-up or cooldown."
     )

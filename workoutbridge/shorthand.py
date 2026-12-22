@@ -374,6 +374,33 @@ def targeted_clause(part, pace_unit=None, coaching_policy="strict", *, elapsed_t
     if threshold:
         part = f"{threshold[1]} threshold at {threshold[2]} pace{threshold[3] or ''}"
     if coaching_policy == "athlete_preferences":
+        # A fractional-mile repeat followed by an effort and an approximate
+        # clock time is an elapsed rep target in the opted-in coaching dialect.
+        elapsed = re.fullmatch(
+            rf"(\d+\s*x\s*)(0\.\d+)\s*(mile|miles|mi)\s*(?:at|@)\s*"
+            rf"({EFFORT})\s+effort\s+(?:about|around|~)\s*(\d{{1,2}}:[0-5]\d)"
+            r"\s*(\([^()]+\))",
+            part,
+            re.I,
+        )
+        if elapsed:
+            count, amount, unit, effort, target, recovery = elapsed.groups()
+            distance = float(amount)
+            seconds = clock_seconds(target)
+            if not 0 < distance < 1 or seconds <= 0:
+                return None
+            pace = round(seconds / distance)
+            if not 5 < pace <= 86400:
+                return None
+            converted = targeted_clause(
+                f"{count}{amount} {unit} {effort} at ~{clock_label(pace)}/mi {recovery}",
+                pace_unit,
+                coaching_policy,
+            )
+            if converted is None:
+                return None
+            text = converted.text + f" [coaching note: {effort} effort, about {target} per rep]"
+            return replace(converted, text=text) if not parse(text).unresolved else None
         cutdown = re.fullmatch(
             r"(\d+\s*x\s*1\s*(mile|mi|km))\s+(\d{1,2}:[0-5]\d)\s+down to\s+"
             r"(\d{1,2}:[0-5]\d)\s+min(?:s|utes)?\s*\(([^()]*)\)"
@@ -757,6 +784,78 @@ def normalize_clause(part, *, pace_unit=None, coaching_policy="strict", allow_to
         return Conversion(part)
     if mixed := mixed_track_sets(part, pace_unit, coaching_policy):
         return mixed
+    if coaching_policy == "athlete_preferences":
+        threshold = re.fullmatch(
+            rf"(\d+)\s*x\s*(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s*(?:@|at)\s*"
+            r"(\d{1,2}:[0-5]\d\s*[-–]\s*\d{1,2}:[0-5]\d)(?:/(mi|km))?"
+            rf"\s+threshold effort\s*/\s*(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s+easy jog",
+            part,
+            re.I,
+        )
+        if threshold:
+            count, work, band, unit, recovery = threshold.groups()
+            unit = unit or pace_unit
+            work_seconds, recovery_seconds = seconds(work), seconds(recovery)
+            if unit not in {"mi", "km"} or not work_seconds or not recovery_seconds:
+                return None
+            text = (
+                f"{count} x [Run {work_seconds:g} sec threshold at {band}/{unit}"
+                f" [coaching note: threshold effort] | Run {recovery_seconds:g} sec easy jog]"
+            )
+            return Conversion(text) if not parse(text).unresolved else None
+        treadmill = re.fullmatch(
+            rf"uphill (?:TM|treadmill)\s+(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s+with\s+"
+            rf"(\d+)\s*x\s*(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s+"
+            rf"(around [1-9]\d?[- ]hour effort)\s+with\s+(\d+(?:\.\d+)?\s*{DURATION_UNITS})"
+            r"\s+easy recovery",
+            part,
+            re.I,
+        )
+        if treadmill:
+            total, count, work, effort, recovery = treadmill.groups()
+            durations = [seconds(value) for value in (total, work, recovery)]
+            if any(value is None or value <= 0 for value in durations):
+                return None
+            total_seconds, work_seconds, rest_seconds = durations
+            if int(count) * (work_seconds + rest_seconds) >= total_seconds:
+                return None
+            goal = f"{total} total on uphill treadmill"
+            text = (
+                f"Warm up until lap [coaching note: {goal}]; "
+                f"{count} x [Run {work_seconds:g} sec [coaching note: {effort}, uphill treadmill]"
+                f" | Run {rest_seconds:g} sec easy]; Cool down until lap [coaching note: Finish {goal}]"
+            )
+            return Conversion(text, total_bookends=True) if not parse(text).unresolved else None
+        segment = re.fullmatch(
+            rf"(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)\s+with\s+"
+            rf"(\d+)\s*x\s*(\d+(?:\.\d+)?\s*{DURATION_UNITS})\s+pick[ -]?ups",
+            part,
+            re.I,
+        )
+        if segment:
+            amount, unit, count, duration = segment.groups()
+            elapsed = seconds(duration)
+            if not elapsed or float(amount) <= 0:
+                return None
+            goal = f"{amount} {unit} including pickups"
+            text = (
+                f"Warm up until lap [coaching note: {goal}]; "
+                f"{count} x [Run {elapsed:g} sec fast [coaching note: pickup] | Run until lap easy]; "
+                f"Cool down until lap [coaching note: Finish {goal}]"
+            )
+            return (
+                Conversion(text, implied_recovery=True, total_bookends=True)
+                if not parse(text).unresolved
+                else None
+            )
+        optional = re.fullmatch(
+            r"(\d+(?:\.\d+)?\s*(?:miles|mile|mi|km))\s+optional moderate effort",
+            part,
+            re.I,
+        )
+        if optional:
+            text = f"Run {optional[1]} [coaching note: optional moderate effort]"
+            return Conversion(text) if not parse(text).unresolved else None
     paced_finish = re.fullmatch(
         r"(?:Run\s+)?(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)\s+"
         r"(?:(?:w/|with)\s+)?last\s+(\d+(?:\.\d+)?)\s*(miles|mile|mi|km)"
