@@ -350,7 +350,9 @@ still require review.
 Unsupported non-running titles and formats require separate review. Explicit
 `Rest Day` entries with only rest-day metadata remain visible as
 **Not published — rest day**, without requesting review or AI interpretation.
-Substantive or conflicting instructions are never discarded as rest days.
+Short greetings such as “Rest Day: Enjoy the weekend” also require an
+explicit matching rest-day description. Substantive or conflicting instructions
+are never discarded as rest days.
 
 Final Surge `Run - Recovery Run` entries and distance phrases such as
 `5 easy miles` are normalized as ordinary runs, preserving their effort notes.
@@ -507,6 +509,10 @@ same defaults; callers can pass `coaching_policy="strict"` to opt out. The defau
 - Treats unitless track reps from 100–10,000 as meters, unitless hill-sprint
   durations as seconds, and unitless effort phases inside repeated fartleks as minutes.
 - Treats mile-rep clock targets as per-mile paces.
+- For Final Surge running entries with regular miles followed by a last-mile
+  block at a pace “down to” a faster pace, both parts must add up to the title
+  and planned mileage. The finish uses one pace band with the original direction
+  on the step. No extra miles are added.
 - Converts progression arrows into the full target band with a progression note,
   retaining the original direction and prescription in destination notes. In
   one-mile or one-kilometer cutdown repeats, a stated elapsed time can use

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from .calendar import Event
 from .calendar_blocks import is_calendar_block
-from .parser import EFFORT, TIME_UNITS, Repeat, Step, parse
+from .parser import EFFORT, TIME_UNITS, Repeat, Step, clock_seconds, parse
 from .rest_days import is_rest_day
 from .shorthand import clauses as split_clauses
 from .shorthand import (
@@ -53,6 +53,32 @@ def incomplete_description(title, details, sport):
     )
 
 
+def _regular_finish(summary, details, description):
+    """Only append the finish when the split, title, and plan agree on total miles."""
+    total = re.fullmatch(r"([1-9]\d{0,2})\s*(?:miles?|mi)", summary.strip(), re.I)
+    finish = re.fullmatch(
+        r"Run\s+([1-9]\d{0,2})\s+regular\s+miles?\s*\nlast\s+([1-9]\d{0,2})\s+miles?\s*@\s*"
+        r"(\d{1,2}:[0-5]\d)\s+pace down to (\d{1,2}:[0-5]\d)\s+pace\.?",
+        details,
+        re.I,
+    )
+    if not total or not finish:
+        return details
+    regular, last, start, end = finish.groups()
+    planned = re.findall(r"(?im)^\s*Planned:\s*(\d+(?:\.\d+)?)\s*(mi|km)\b", description)
+    if (
+        len(planned) != 1
+        or planned[0][1].lower() != "mi"
+        or float(planned[0][0]) != int(total[1])
+        or int(regular) + int(last) != int(total[1])
+        or not 0 < clock_seconds(end) < clock_seconds(start)
+    ):
+        return details
+    return (
+        f"Run {regular} miles [coaching note: regular]; Run {last} mi at {start} -> {end} pace/mi"
+    )
+
+
 def normalize_finalsurge(
     event: Event,
     *,
@@ -87,6 +113,8 @@ def normalize_finalsurge(
     )
     if incomplete_description(title[1], details, event.sport):
         return replace(event, structured_text="Incomplete description: main workout missing")
+    if coaching_policy == "athlete_preferences" and event.sport == "running":
+        details = _regular_finish(title[1], details, event.description)
     # Never hide substantive instructions behind the title's shorter summary.
     return _normalize(event, details or title[1], recovery_choice, coaching_policy, distance_unit)
 
