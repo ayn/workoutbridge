@@ -18,6 +18,8 @@ class RestDayTests(unittest.TestCase):
             for title, description in (
                 ("Rest Day", "Workout: Rest Day"),
                 (" rest day ", ""),
+                (" Rest Day: Enjoy the holiday", "Workout: Rest Day"),
+                (" Rest Day: Enjoy the Winter Bowl", "Workout: Rest Day"),
                 ("REST DAY", "Workout: Rest Day\n\nPlanned: 0 mi"),
                 ("rest and recovery", ""),
             ):
@@ -41,6 +43,10 @@ class RestDayTests(unittest.TestCase):
             self.event("Run: intervals", "Run 4 x 400 m with 1 min rest recovery"),
             self.event("Rest Day", "Workout: Rest Day\nRun 5 km if feeling better"),
             self.event("Rest Day or easy run", ""),
+            self.event("Rest Day: Enjoy the holiday", "Workout: Rest Day\nRun 3 km"),
+            self.event("Rest Day: Enjoy the holiday or run", "Workout: Rest Day"),
+            self.event("Rest Day: Enjoy the holiday", ""),
+            self.event("Rest Day: Run 6 miles", "Workout: Rest Day"),
         ):
             self.assertNotIn("skipped", review_item("123", normalize_workout(event)))
 
